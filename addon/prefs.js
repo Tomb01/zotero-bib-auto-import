@@ -1,2 +1,2 @@
 pref("enable", true);
-pref("input", "This is input");
+pref("collectionPaths", '{"THRUST archive":"F:/Projects/11_THRUST/archive/metadata.bib"}');

@@ -1,131 +1,69 @@
-import { config } from "../../package.json";
-import { getString } from "../utils/locale";
+import { getPref } from "../utils/prefs";
 
-export async function registerPrefsScripts(_window: Window) {
-  // This function is called when the prefs window is opened
-  // See addon/content/preferences.xhtml onpaneload
-  if (!addon.data.prefs) {
-    addon.data.prefs = {
-      window: _window,
-      columns: [
-        {
-          dataKey: "title",
-          label: getString("prefs-table-title"),
-          fixedWidth: true,
-          width: 100,
-        },
-        {
-          dataKey: "detail",
-          label: getString("prefs-table-detail"),
-        },
-      ],
-      rows: [
-        {
-          title: "Orange",
-          detail: "It's juicy",
-        },
-        {
-          title: "Banana",
-          detail: "It's sweet",
-        },
-        {
-          title: "Apple",
-          detail: "I mean the fruit APPLE",
-        },
-      ],
-    };
-  } else {
-    addon.data.prefs.window = _window;
+export function registerPrefsScripts(win: Window) {
+  const container = win.document.getElementById("collectionPaths-container") as HTMLTableElement;
+  const addBtn = win.document.getElementById("collectionPaths-add");
+  const removeBtn = win.document.getElementById("collectionPaths-remove");
+
+  let mapping: Record<string, string> = JSON.parse(
+    getPref("collectionPaths")
+  );
+  //console.error(Zotero.Prefs.get("extensions.autobibimport.collectionPaths"))
+  //let mapping = {test: "test"}
+
+  function renderTable() {
+    //container!.textContent = ""; // clear
+    container.querySelector("tbody").innerHTML = ""
+
+    for (const [collection, path] of Object.entries(mapping)) {
+      const row = container.insertRow(); // Add new row at the end
+      writeRow(row, collection, path)
+    }
   }
-  updatePrefsUI();
-  bindPrefEvents();
-}
 
-async function updatePrefsUI() {
-  // You can initialize some UI elements on prefs window
-  // with addon.data.prefs.window.document
-  // Or bind some events to the elements
-  const renderLock = ztoolkit.getGlobal("Zotero").Promise.defer();
-  if (addon.data.prefs?.window == undefined) return;
-  const tableHelper = new ztoolkit.VirtualizedTable(addon.data.prefs?.window)
-    .setContainerId(`${config.addonRef}-table-container`)
-    .setProp({
-      id: `${config.addonRef}-prefs-table`,
-      // Do not use setLocale, as it modifies the Zotero.Intl.strings
-      // Set locales directly to columns
-      columns: addon.data.prefs?.columns,
-      showHeader: true,
-      multiSelect: true,
-      staticColumns: true,
-      disableFontSizeScaling: true,
-    })
-    .setProp("getRowCount", () => addon.data.prefs?.rows.length || 0)
-    .setProp(
-      "getRowData",
-      (index) =>
-        addon.data.prefs?.rows[index] || {
-          title: "no data",
-          detail: "no data",
-        },
-    )
-    // Show a progress window when selection changes
-    .setProp("onSelectionChange", (selection) => {
-      new ztoolkit.ProgressWindow(config.addonName)
-        .createLine({
-          text: `Selected line: ${addon.data.prefs?.rows
-            .filter((v, i) => selection.isSelected(i))
-            .map((row) => row.title)
-            .join(",")}`,
-          progress: 100,
-        })
-        .show();
-    })
-    // When pressing delete, delete selected line and refresh table.
-    // Returning false to prevent default event.
-    .setProp("onKeyDown", (event: KeyboardEvent) => {
-      if (event.key == "Delete" || (Zotero.isMac && event.key == "Backspace")) {
-        addon.data.prefs!.rows =
-          addon.data.prefs?.rows.filter(
-            (v, i) => !tableHelper.treeInstance.selection.isSelected(i),
-          ) || [];
-        tableHelper.render();
-        return false;
-      }
-      return true;
-    })
-    // For find-as-you-type
-    .setProp(
-      "getRowString",
-      (index) => addon.data.prefs?.rows[index].title || "",
-    )
-    // Render the table.
-    .render(-1, () => {
-      renderLock.resolve();
-    });
-  await renderLock.promise;
-  ztoolkit.log("Preference table rendered!");
-}
+  function writeRow(row, collection, path) {
+    const collectionCell = row.insertCell(); // First column
+    const collectionInput = win.document.createElement("input");
+    collectionInput.type = "text";
+    collectionInput.value = String(collection); // <-- value appears inside input
+    collectionInput.id = `input-${collection}`;
+    collectionCell.appendChild(collectionInput);
 
-function bindPrefEvents() {
-  addon.data
-    .prefs!.window.document?.querySelector(
-      `#zotero-prefpane-${config.addonRef}-enable`,
-    )
-    ?.addEventListener("command", (e: Event) => {
-      ztoolkit.log(e);
-      addon.data.prefs!.window.alert(
-        `Successfully changed to ${(e.target as XUL.Checkbox).checked}!`,
-      );
-    });
+    const pathCell = row.insertCell(); // First column
+    const pathInput = win.document.createElement("input");
+    pathInput.type = "text";
+    pathInput.value = String(path); // <-- value appears inside input
+    pathInput.id = `input-${collection}-path`;
+    pathCell.appendChild(pathInput);
+  }
 
-  addon.data
-    .prefs!.window.document?.querySelector(
-      `#zotero-prefpane-${config.addonRef}-input`,
-    )
-    ?.addEventListener("change", (e: Event) => {
-      ztoolkit.log(e);
-      addon.data.prefs!.window.alert(
-        `Successfully changed to ${(e.target as HTMLInputElement).value}!`,
-      );
+  function saveTable() {
+    const newMapping: Record<string, string> = {};
+    container!.childNodes.forEach((row: any) => {
+      const file = row.fileInput.value.trim();
+      const col = row.collectionInput.value.trim();
+      if (file) newMapping[file] = col;
     });
+    mapping = newMapping;
+    Zotero.Prefs.set(
+      "extensions.autobibimport.collectionPaths",
+      JSON.stringify(mapping),
+      true
+    );
+  }
+
+  addBtn?.addEventListener("command", () => {
+    const row = container.insertRow(); // Add new row at the end
+    writeRow(row, "", "")
+  });
+
+  removeBtn?.addEventListener("command", () => {
+    if (container!.lastChild) {
+      container!.removeChild(container!.lastChild);
+      saveTable();
+    }
+  });
+
+  container!.addEventListener("change", saveTable);
+  renderTable();
 }
