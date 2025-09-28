@@ -1,7 +1,7 @@
-import importBib from "./modules/importBib";
 import { getString, initLocale } from "./utils/locale";
 import { registerPrefsScripts } from "./modules/preferenceScript";
 import { createZToolkit } from "./utils/ztoolkit";
+import bib2Collection from "./modules/importBib";
 
 async function onStartup() {
   await Promise.all([
@@ -11,6 +11,10 @@ async function onStartup() {
   ]);
 
   initLocale();
+
+  const { console } = ChromeUtils.importESModule(
+    "resource://gre/modules/Console.sys.mjs",
+  );
 
   await Promise.all(
     Zotero.getMainWindows().map((win) => onMainWindowLoad(win)),
@@ -27,11 +31,18 @@ async function onStartup() {
   addon.data.initialized = true;
 
   Zotero.debug(`${addon.id} starting — calling bib auto-import.`);
-  try {
-    await importBib(); // import function from modules/importBib.ts
-  } catch (e) {
-    Zotero.debug("[bib-auto-import] onStartup import failed: " + e);
-  }
+  const importEntries = JSON.parse(
+    Zotero.Prefs.get("autobibimport.collectionPaths"),
+  );
+  //console.log("here ->" , importEntries)
+  Object.keys(importEntries).map(async (x) => {
+    try {
+      console.log("Start " + importEntries[x]);
+      await bib2Collection(importEntries[x], x);
+    } catch (e) {
+      Zotero.debug("[bib-auto-import] onStartup import failed: " + e);
+    }
+  });
 }
 
 async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
@@ -46,6 +57,8 @@ async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
   // You can add custom window-level logic here if needed (e.g., UI buttons),
   // but we omit all template example menus and popups since this plugin
   // does not add UI.
+
+  //await importBib(); // import function from modules/importBib.ts
 }
 
 async function onMainWindowUnload(_win: Window): Promise<void> {
